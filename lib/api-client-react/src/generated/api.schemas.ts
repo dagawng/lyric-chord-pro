@@ -8,3 +8,44 @@
 export interface HealthStatus {
   status: string;
 }
+
+export type Difficulty = (typeof Difficulty)[keyof typeof Difficulty];
+
+export const Difficulty = {
+  Beginner: "Beginner",
+  Intermediate: "Intermediate",
+  Advanced: "Advanced",
+} as const;
+
+export interface SongSummary {
+  id: string;
+  title: string;
+  artist: string;
+  key: string;
+  genre: string;
+  difficulty: Difficulty;
+  /** @minimum 0 */
+  capo: number;
+  tuning: string;
+  bpm?: number;
+  year?: number;
+  rating: number;
+  plays: number;
+  featured?: boolean;
+  trending?: boolean;
+}
+
+export type Song = SongSummary & {
+  content: string;
+  chords: string[];
+};
+
+export interface ErrorResponse {
+  error: string;
+  message: string;
+}
+
+export type ListSongs200 = {
+  songs: SongSummary[];
+  genres: string[];
+};

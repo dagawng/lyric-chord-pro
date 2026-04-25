@@ -14,3 +14,64 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * Returns the full read-only catalog of songs.
+ * @summary List songs
+ */
+export const listSongsResponseSongsItemCapoMin = 0;
+
+export const ListSongsResponse = zod.object({
+  songs: zod.array(
+    zod.object({
+      id: zod.string(),
+      title: zod.string(),
+      artist: zod.string(),
+      key: zod.string(),
+      genre: zod.string(),
+      difficulty: zod.enum(["Beginner", "Intermediate", "Advanced"]),
+      capo: zod.number().min(listSongsResponseSongsItemCapoMin),
+      tuning: zod.string(),
+      bpm: zod.number().optional(),
+      year: zod.number().optional(),
+      rating: zod.number(),
+      plays: zod.number(),
+      featured: zod.boolean().optional(),
+      trending: zod.boolean().optional(),
+    }),
+  ),
+  genres: zod.array(zod.string()),
+});
+
+/**
+ * @summary Get song by id
+ */
+export const GetSongParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const getSongResponseOneCapoMin = 0;
+
+export const GetSongResponse = zod
+  .object({
+    id: zod.string(),
+    title: zod.string(),
+    artist: zod.string(),
+    key: zod.string(),
+    genre: zod.string(),
+    difficulty: zod.enum(["Beginner", "Intermediate", "Advanced"]),
+    capo: zod.number().min(getSongResponseOneCapoMin),
+    tuning: zod.string(),
+    bpm: zod.number().optional(),
+    year: zod.number().optional(),
+    rating: zod.number(),
+    plays: zod.number(),
+    featured: zod.boolean().optional(),
+    trending: zod.boolean().optional(),
+  })
+  .and(
+    zod.object({
+      content: zod.string(),
+      chords: zod.array(zod.string()),
+    }),
+  );

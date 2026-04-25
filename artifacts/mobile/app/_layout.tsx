@@ -3,59 +3,45 @@ import {
   Inter_500Medium,
   Inter_600SemiBold,
   Inter_700Bold,
-  useFonts,
+  Inter_800ExtraBold,
 } from "@expo-google-fonts/inter";
+import { useFonts } from "expo-font";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ErrorBoundary } from "@/components/ErrorBoundary";
-import colors from "@/constants/colors";
-import { SongsProvider } from "@/contexts/SongsContext";
+import { configureApiBaseUrl } from "@/lib/api";
 
 SplashScreen.preventAutoHideAsync();
 
-const queryClient = new QueryClient();
+configureApiBaseUrl();
+
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: 1,
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 
 function RootLayoutNav() {
   return (
     <Stack
       screenOptions={{
-        headerStyle: { backgroundColor: colors.light.background },
-        headerTintColor: colors.light.foreground,
-        headerTitleStyle: {
-          fontFamily: "Inter_600SemiBold",
-          fontSize: 17,
-        },
-        headerShadowVisible: false,
-        headerBackTitle: "Back",
-        contentStyle: { backgroundColor: colors.light.background },
+        headerShown: false,
+        contentStyle: { backgroundColor: "transparent" },
       }}
     >
-      <Stack.Screen name="index" options={{ headerShown: false }} />
+      <Stack.Screen name="index" />
       <Stack.Screen
         name="song/[id]"
         options={{
-          title: "",
-          headerTransparent: true,
-        }}
-      />
-      <Stack.Screen
-        name="edit/[id]"
-        options={{
-          title: "Edit Song",
-          presentation: "modal",
-        }}
-      />
-      <Stack.Screen
-        name="new"
-        options={{
-          title: "New Song",
-          presentation: "modal",
+          animation: "slide_from_bottom",
         }}
       />
     </Stack>
@@ -68,6 +54,7 @@ export default function RootLayout() {
     Inter_500Medium,
     Inter_600SemiBold,
     Inter_700Bold,
+    Inter_800ExtraBold,
   });
 
   useEffect(() => {
@@ -82,13 +69,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
-          <SongsProvider>
-            <GestureHandlerRootView>
-              <KeyboardProvider>
-                <RootLayoutNav />
-              </KeyboardProvider>
-            </GestureHandlerRootView>
-          </SongsProvider>
+          <GestureHandlerRootView style={{ flex: 1 }}>
+            <RootLayoutNav />
+          </GestureHandlerRootView>
         </QueryClientProvider>
       </ErrorBoundary>
     </SafeAreaProvider>

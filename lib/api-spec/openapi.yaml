@@ -10,6 +10,8 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: songs
+    description: Chord-sheet song catalog
 paths:
   /healthz:
     get:
@@ -24,6 +26,55 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /songs:
+    get:
+      operationId: listSongs
+      tags: [songs]
+      summary: List songs
+      description: Returns the full read-only catalog of songs.
+      responses:
+        "200":
+          description: List of songs
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  songs:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SongSummary"
+                  genres:
+                    type: array
+                    items:
+                      type: string
+                required:
+                  - songs
+                  - genres
+  /songs/{id}:
+    get:
+      operationId: getSong
+      tags: [songs]
+      summary: Get song by id
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Full song with chord-pro content
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Song"
+        "404":
+          description: Song not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 components:
   schemas:
     HealthStatus:
@@ -33,4 +84,73 @@ components:
           type: string
       required:
         - status
-
+    Difficulty:
+      type: string
+      enum: [Beginner, Intermediate, Advanced]
+    SongSummary:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        artist:
+          type: string
+        key:
+          type: string
+        genre:
+          type: string
+        difficulty:
+          $ref: "#/components/schemas/Difficulty"
+        capo:
+          type: integer
+          minimum: 0
+        tuning:
+          type: string
+        bpm:
+          type: integer
+        year:
+          type: integer
+        rating:
+          type: number
+        plays:
+          type: integer
+        featured:
+          type: boolean
+        trending:
+          type: boolean
+      required:
+        - id
+        - title
+        - artist
+        - key
+        - genre
+        - difficulty
+        - capo
+        - tuning
+        - rating
+        - plays
+    Song:
+      allOf:
+        - $ref: "#/components/schemas/SongSummary"
+        - type: object
+          properties:
+            content:
+              type: string
+            chords:
+              type: array
+              items:
+                type: string
+          required:
+            - content
+            - chords
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+      required:
+        - error
+        - message
