@@ -158,7 +158,6 @@ export default function LibraryScreen() {
             featured={featured}
             trending={trending}
             songs={filtered}
-            songsCount={songs.length}
           />
         }
         ListFooterComponent={<View style={{ height: bottomPad }} />}
@@ -188,7 +187,6 @@ function Header(props: {
   featured: SongSummary[];
   trending: SongSummary[];
   songs: SongSummary[];
-  songsCount: number;
 }) {
   const c = useColors();
   const {
@@ -203,7 +201,6 @@ function Header(props: {
     featured,
     trending,
     songs,
-    songsCount,
   } = props;
 
   const showHero = tab !== "Library" && !search && genre === "All";
@@ -226,9 +223,6 @@ function Header(props: {
           <View>
             <Text style={[styles.brandTitle, { color: c.foreground }]}>
               CHORD GYI
-            </Text>
-            <Text style={[styles.brandSub, { color: c.mutedForeground }]}>
-              {songsCount.toLocaleString()} songs · live catalog
             </Text>
           </View>
         </View>
