@@ -225,7 +225,7 @@ function Header(props: {
           </View>
           <View>
             <Text style={[styles.brandTitle, { color: c.foreground }]}>
-              CHORDIO
+              CHORD GYI
             </Text>
             <Text style={[styles.brandSub, { color: c.mutedForeground }]}>
               {songsCount.toLocaleString()} songs · live catalog

@@ -6,7 +6,7 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 
 ## Artifacts
 
-- **mobile** (`artifacts/mobile`) — Chord Sheet (brand: CHORDIO): Expo mobile app showing a read-only catalog of chord charts. Fetches songs from the API server. Premium Ultimate-Guitar-style UI with Trending / Top 100 / Library tabs, search, genre filtering, and a sticky in-song toolbar (transpose, font size, auto-scroll).
+- **mobile** (`artifacts/mobile`) — Chord Sheet (brand: Chord Gyi): Expo mobile app showing a read-only catalog of chord charts. Fetches songs from the API server. Premium Ultimate-Guitar-style UI with Trending / Top 100 / Library tabs, search, genre filtering, and a sticky in-song toolbar (transpose, font size, auto-scroll).
 - **api-server** (`artifacts/api-server`) — Express 5 API serving the chord catalog at `/api/songs` and `/api/songs/:id`. Source of truth for song data; the mobile app is read-only.
 - **mockup-sandbox** (`artifacts/mockup-sandbox`) — Vite preview server for component mockups.
 
