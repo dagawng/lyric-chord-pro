@@ -128,14 +128,6 @@ export function SongCard({ song, variant = "list", rank }: Props) {
             {song.artist} · {song.genre}
           </Text>
           <View style={styles.rowMetaRow}>
-            <KeyChip color={c.primary} text={song.key} />
-            <View
-              style={[styles.diffPill, { borderColor: c.border }]}
-            >
-              <Text style={[styles.diffText, { color: c.mutedForeground }]}>
-                {song.difficulty}
-              </Text>
-            </View>
             <View style={styles.statRow}>
               <Ionicons
                 name="star"
@@ -145,17 +137,6 @@ export function SongCard({ song, variant = "list", rank }: Props) {
               />
               <Text style={[styles.statText, { color: c.mutedForeground }]}>
                 {song.rating.toFixed(1)}
-              </Text>
-            </View>
-            <View style={styles.statRow}>
-              <Ionicons
-                name="play"
-                size={10}
-                color={c.mutedForeground}
-                style={{ marginRight: 3 }}
-              />
-              <Text style={[styles.statText, { color: c.mutedForeground }]}>
-                {formatPlays(song.plays)}
               </Text>
             </View>
           </View>
