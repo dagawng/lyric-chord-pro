@@ -140,7 +140,7 @@ export default function LibraryScreen() {
           <View style={{ paddingHorizontal: 20, marginBottom: 8 }}>
             <SongCard
               song={item}
-              variant={tab === "Top 100" ? "rank" : "list"}
+              variant="list"
               rank={index + 1}
             />
           </View>
@@ -385,7 +385,7 @@ function Header(props: {
               >
                 <SongCard
                   song={item}
-                  variant={tab === "Top 100" ? "rank" : "list"}
+                  variant="list"
                   rank={index + 1}
                 />
               </View>
