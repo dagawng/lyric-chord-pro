@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Link } from "expo-router";
+import { useRouter } from "expo-router";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -16,21 +16,23 @@ type Props = {
 
 export function SongCard({ song, variant = "list", rank }: Props) {
   const c = useColors();
+  const router = useRouter();
+  const open = () => router.push(`/song/${song.id}`);
 
   if (variant === "featured") {
     return (
-      <Link href={`/song/${song.id}`} asChild>
-        <Pressable
-          style={({ pressed }) => [
-            styles.featuredCard,
-            {
-              backgroundColor: c.elevated,
-              borderColor: c.border,
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <View style={styles.featuredArt}>
+      <Pressable
+        onPress={open}
+        style={({ pressed }) => [
+          styles.featuredCard,
+          {
+            backgroundColor: c.elevated,
+            borderColor: c.border,
+            opacity: pressed ? 0.85 : 1,
+          },
+        ]}
+      >
+        <View style={styles.featuredArt}>
             <View
               style={[styles.artGradient, { backgroundColor: c.primary }]}
             />
@@ -78,23 +80,22 @@ export function SongCard({ song, variant = "list", rank }: Props) {
               </Text>
             </View>
           </View>
-        </Pressable>
-      </Link>
+      </Pressable>
     );
   }
 
   return (
-    <Link href={`/song/${song.id}`} asChild>
-      <Pressable
-        style={({ pressed }) => [
-          styles.row,
-          {
-            backgroundColor: c.card,
-            borderColor: c.border,
-            opacity: pressed ? 0.9 : 1,
-          },
-        ]}
-      >
+    <Pressable
+      onPress={open}
+      style={({ pressed }) => [
+        styles.row,
+        {
+          backgroundColor: c.card,
+          borderColor: c.border,
+          opacity: pressed ? 0.9 : 1,
+        },
+      ]}
+    >
         {variant === "rank" && typeof rank === "number" ? (
           <View style={styles.rank}>
             <Text style={[styles.rankNumber, { color: c.mutedForeground }]}>
@@ -165,7 +166,6 @@ export function SongCard({ song, variant = "list", rank }: Props) {
           color={c.mutedForeground}
         />
       </Pressable>
-    </Link>
   );
 }
 
@@ -179,6 +179,8 @@ function KeyChip({ color, text }: { color: string; text: string }) {
 
 const styles = StyleSheet.create({
   row: {
+    alignSelf: "stretch",
+    width: "100%",
     flexDirection: "row",
     alignItems: "center",
     paddingVertical: 12,

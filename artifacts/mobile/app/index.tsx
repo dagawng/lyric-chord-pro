@@ -377,14 +377,18 @@ function Header(props: {
             title={tab === "Top 100" ? "Top 100" : "All songs"}
             subtitle={`${songs.length} songs`}
           />
-          <View style={{ paddingHorizontal: 20, gap: 10 }}>
+          <View style={{ paddingHorizontal: 20 }}>
             {songs.slice(0, 100).map((item, index) => (
-              <SongCard
+              <View
                 key={item.id}
-                song={item}
-                variant={tab === "Top 100" ? "rank" : "list"}
-                rank={index + 1}
-              />
+                style={{ alignSelf: "stretch", marginBottom: 10 }}
+              >
+                <SongCard
+                  song={item}
+                  variant={tab === "Top 100" ? "rank" : "list"}
+                  rank={index + 1}
+                />
+              </View>
             ))}
           </View>
         </>
