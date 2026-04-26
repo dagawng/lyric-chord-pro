@@ -127,19 +127,6 @@ export function SongCard({ song, variant = "list", rank }: Props) {
           >
             {song.artist} · {song.genre}
           </Text>
-          <View style={styles.rowMetaRow}>
-            <View style={styles.statRow}>
-              <Ionicons
-                name="star"
-                size={11}
-                color={c.warning}
-                style={{ marginRight: 3 }}
-              />
-              <Text style={[styles.statText, { color: c.mutedForeground }]}>
-                {song.rating.toFixed(1)}
-              </Text>
-            </View>
-          </View>
         </View>
         <Ionicons
           name="chevron-forward"
