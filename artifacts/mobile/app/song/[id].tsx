@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ChordLyricLine } from "@/components/ChordLyricLine";
+import { ChordTooltip } from "@/components/ChordTooltip";
 import { useColors } from "@/hooks/useColors";
 import { formatPlays, useSong } from "@/lib/api";
 import {
@@ -340,20 +341,23 @@ export default function SongDetailScreen() {
                     ? chord
                     : transposeKey(chord, semitones);
                 return (
-                  <View
-                    key={chord}
-                    style={[
-                      styles.chordPill,
-                      {
-                        borderColor: c.border,
-                        backgroundColor: c.card,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.chordPillText, { color: c.chord }]}>
-                      {display}
-                    </Text>
-                  </View>
+                  <ChordTooltip key={chord} chord={display}>
+                    <View
+                      style={[
+                        styles.chordPill,
+                        {
+                          borderColor: c.border,
+                          backgroundColor: c.card,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.chordPillText, { color: c.chord }]}
+                      >
+                        {display}
+                      </Text>
+                    </View>
+                  </ChordTooltip>
                 );
               })}
             </View>

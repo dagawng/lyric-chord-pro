@@ -1,6 +1,7 @@
 import React from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
+import { ChordTooltip } from "@/components/ChordTooltip";
 import { useColors } from "@/hooks/useColors";
 import {
   type LineSegment,
@@ -112,22 +113,29 @@ function Segment({
     <>
       {parts.map((part, i) => {
         const isFirst = i === 0;
+        const chordNode = (
+          <Text
+            style={[
+              styles.chord,
+              {
+                color: chordColor,
+                fontSize: chordSize,
+                lineHeight: chordLine,
+                opacity: isFirst && chord ? 1 : 0,
+              },
+            ]}
+            numberOfLines={1}
+          >
+            {isFirst && chord ? chord : "\u00A0"}
+          </Text>
+        );
         return (
           <View key={i} style={styles.token}>
-            <Text
-              style={[
-                styles.chord,
-                {
-                  color: chordColor,
-                  fontSize: chordSize,
-                  lineHeight: chordLine,
-                  opacity: isFirst && chord ? 1 : 0,
-                },
-              ]}
-              numberOfLines={1}
-            >
-              {isFirst && chord ? chord : "\u00A0"}
-            </Text>
+            {isFirst && chord ? (
+              <ChordTooltip chord={chord}>{chordNode}</ChordTooltip>
+            ) : (
+              chordNode
+            )}
             <Text
               style={[
                 styles.lyric,
