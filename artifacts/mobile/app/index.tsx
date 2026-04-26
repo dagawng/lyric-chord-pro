@@ -377,18 +377,16 @@ function Header(props: {
             title={tab === "Top 100" ? "Top 100" : "All songs"}
             subtitle={`${songs.length} songs`}
           />
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{
-              paddingHorizontal: 20,
-              gap: 12,
-            }}
-          >
-            {songs.slice(0, 100).map((item) => (
-              <SongCard key={item.id} song={item} variant="featured" />
+          <View style={{ paddingHorizontal: 20, gap: 10 }}>
+            {songs.slice(0, 100).map((item, index) => (
+              <SongCard
+                key={item.id}
+                song={item}
+                variant={tab === "Top 100" ? "rank" : "list"}
+                rank={index + 1}
+              />
             ))}
-          </ScrollView>
+          </View>
         </>
       ) : (
         <SectionHeader
