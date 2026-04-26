@@ -383,11 +383,6 @@ export default function SongDetailScreen() {
           </View>
         </View>
 
-        <Text
-          style={[styles.fineprint, { color: c.mutedForeground }]}
-        >
-          For educational and personal use. Performed by {song.artist}.
-        </Text>
       </ScrollView>
 
       {/* Sticky toolbar */}
