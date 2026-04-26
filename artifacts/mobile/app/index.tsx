@@ -232,7 +232,7 @@ function Header(props: {
             { backgroundColor: c.card, borderColor: c.border },
           ]}
         >
-          <Ionicons name="musical-notes" size={16} color={c.foreground} />
+          <Ionicons name="person-circle-outline" size={20} color={c.foreground} />
         </View>
       </View>
 
