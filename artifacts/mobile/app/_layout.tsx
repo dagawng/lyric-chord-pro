@@ -44,6 +44,12 @@ function RootLayoutNav() {
           animation: "slide_from_bottom",
         }}
       />
+      <Stack.Screen
+        name="tuner"
+        options={{
+          animation: "slide_from_bottom",
+        }}
+      />
     </Stack>
   );
 }

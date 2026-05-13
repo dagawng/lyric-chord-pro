@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
 import React, { useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -226,13 +227,25 @@ function Header(props: {
             </Text>
           </View>
         </View>
-        <View
-          style={[
-            styles.iconBtn,
-            { backgroundColor: c.card, borderColor: c.border },
-          ]}
-        >
-          <Ionicons name="person-circle-outline" size={20} color={c.foreground} />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Pressable
+            onPress={() => router.push("/tuner")}
+            style={[
+              styles.iconBtn,
+              { backgroundColor: c.card, borderColor: c.border },
+            ]}
+            hitSlop={6}
+          >
+            <Ionicons name="musical-note-outline" size={20} color={c.foreground} />
+          </Pressable>
+          <View
+            style={[
+              styles.iconBtn,
+              { backgroundColor: c.card, borderColor: c.border },
+            ]}
+          >
+            <Ionicons name="person-circle-outline" size={20} color={c.foreground} />
+          </View>
         </View>
       </View>
 
