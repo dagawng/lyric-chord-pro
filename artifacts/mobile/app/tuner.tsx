@@ -1,12 +1,19 @@
+/**
+ * Guitar tuner screen.
+ *
+ * Audio engine:
+ *   Web    — browser AudioContext + getUserMedia + AnalyserNode
+ *   Native — react-native-audio-api AudioContext + AudioRecorder +
+ *            RecorderAdapterNode + AnalyserNode
+ *
+ * Both platforms share the same RAF-based pitch-detection loop and
+ * the same UI (no "web-only" fallbacks).
+ */
+
 import { Ionicons } from "@expo/vector-icons";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { router } from "expo-router";
-import React, {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -28,11 +35,19 @@ import {
   type NoteResult,
 } from "@/lib/tuner";
 
-// ─── Web Audio engine ─────────────────────────────────────────────────────────
+// ─── Types ────────────────────────────────────────────────────────────────────
 
 const isWeb = Platform.OS === "web";
 
-type AudioEngine = {
+/** Import react-native-audio-api types for native use only */
+import type {
+  AudioContext as RNACtx,
+  AudioRecorder as RNARec,
+  AnalyserNode as RNAAnalyser,
+} from "react-native-audio-api";
+
+type WebEngine = {
+  kind: "web";
   ctx: AudioContext;
   analyser: AnalyserNode;
   stream: MediaStream;
@@ -40,7 +55,16 @@ type AudioEngine = {
   rafId: number;
 };
 
-// ─── Types ────────────────────────────────────────────────────────────────────
+type NativeEngine = {
+  kind: "native";
+  ctx: RNACtx;
+  recorder: RNARec;
+  analyser: RNAAnalyser;
+  buf: Float32Array;
+  rafId: number;
+};
+
+type Engine = WebEngine | NativeEngine;
 
 type PermState = "idle" | "requesting" | "granted" | "denied" | "error";
 
@@ -48,6 +72,8 @@ type TunerState = {
   result: NoteResult | null;
   active: boolean;
 };
+
+const FFT_SIZE = 2048;
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -59,112 +85,171 @@ export default function TunerScreen() {
   const [perm, setPerm] = useState<PermState>("idle");
   const [tuner, setTuner] = useState<TunerState>({ result: null, active: false });
 
-  const engineRef = useRef<AudioEngine | null>(null);
+  const engineRef = useRef<Engine | null>(null);
 
-  // ── Cleanup on unmount ────────────────────────────────────────────────────
-  useEffect(() => {
-    return () => stopEngine();
-  }, []);
+  useEffect(() => () => tearDown(), []);
 
-  // ── Start audio engine (web) ──────────────────────────────────────────────
+  // ─── Shared tick loop ───────────────────────────────────────────────────
+
+  function buildTickLoop(
+    analyser: { getFloatTimeDomainData: (buf: Float32Array<ArrayBuffer>) => void },
+    sampleRate: number,
+    buf: Float32Array<ArrayBuffer>,
+    onRafId: (id: number) => void,
+  ) {
+    const tick = () => {
+      analyser.getFloatTimeDomainData(buf);
+      const freq = detectPitch(buf, sampleRate);
+      if (freq > 0) {
+        setTuner({ result: frequencyToNote(freq), active: true });
+      } else {
+        setTuner((prev) => ({ ...prev, active: true }));
+      }
+      onRafId(requestAnimationFrame(tick));
+    };
+    onRafId(requestAnimationFrame(tick));
+  }
+
+  // ─── Start engine ───────────────────────────────────────────────────────
+
   const startEngine = useCallback(async () => {
-    if (!isWeb) return;
-
+    if (engineRef.current) tearDown();
     setPerm("requesting");
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      });
+      if (isWeb) {
+        // ── Web: browser AudioContext ─────────────────────────────────────
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+        });
+        const ctx = new AudioContext();
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = FFT_SIZE;
+        analyser.smoothingTimeConstant = 0;
+        ctx.createMediaStreamSource(stream).connect(analyser);
 
-      const ctx = new AudioContext();
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 2048;
-      analyser.smoothingTimeConstant = 0;
+        const buf = new Float32Array(FFT_SIZE);
+        const engine: WebEngine = { kind: "web", ctx, analyser, stream, buf, rafId: 0 };
+        engineRef.current = engine;
 
-      const source = ctx.createMediaStreamSource(stream);
-      source.connect(analyser);
-
-      const buf = new Float32Array(analyser.fftSize);
-
-      const tick = () => {
-        analyser.getFloatTimeDomainData(buf);
-        const freq = detectPitch(buf, ctx.sampleRate);
-
-        if (freq > 0) {
-          const res = frequencyToNote(freq);
-          setTuner({ result: res, active: true });
-        } else {
-          setTuner((prev) => ({ result: prev.result, active: true }));
+        buildTickLoop(analyser, ctx.sampleRate, buf, (id) => {
+          if (engineRef.current?.kind === "web") engineRef.current.rafId = id;
+        });
+      } else {
+        // ── Native: react-native-audio-api ────────────────────────────────
+        const { granted } = await requestRecordingPermissionsAsync();
+        if (!granted) {
+          setPerm("denied");
+          return;
         }
 
-        const rafId = requestAnimationFrame(tick);
-        engineRef.current = { ctx, analyser, stream, buf, rafId };
-      };
+        // Dynamic require so the native module is only loaded on native
+        const rna = require("react-native-audio-api") as typeof import("react-native-audio-api");
+        const ctx = new rna.AudioContext();
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = FFT_SIZE;
+        analyser.smoothingTimeConstant = 0;
 
-      const rafId = requestAnimationFrame(tick);
-      engineRef.current = { ctx, analyser, stream, buf, rafId };
+        const recorder = new rna.AudioRecorder();
+        const recorderAdapter = ctx.createRecorderAdapter();
+        recorder.connect(recorderAdapter);
+        recorderAdapter.connect(analyser);
+        recorder.start();
+
+        const buf = new Float32Array(FFT_SIZE);
+        const engine: NativeEngine = {
+          kind: "native",
+          ctx,
+          recorder,
+          analyser,
+          buf,
+          rafId: 0,
+        };
+        engineRef.current = engine;
+
+        buildTickLoop(analyser, ctx.sampleRate, buf, (id) => {
+          if (engineRef.current?.kind === "native") engineRef.current.rafId = id;
+        });
+      }
+
       setPerm("granted");
     } catch {
       setPerm("denied");
     }
   }, []);
 
-  // ── Stop audio engine ─────────────────────────────────────────────────────
-  const stopEngine = useCallback(() => {
-    if (!engineRef.current) return;
-    const { ctx, stream, rafId } = engineRef.current;
-    cancelAnimationFrame(rafId);
-    stream.getTracks().forEach((t) => t.stop());
-    ctx.close();
+  // ─── Stop / tear down ───────────────────────────────────────────────────
+
+  function tearDown() {
+    const engine = engineRef.current;
+    if (!engine) return;
+    cancelAnimationFrame(engine.rafId);
+    if (engine.kind === "web") {
+      engine.stream.getTracks().forEach((t) => t.stop());
+      engine.ctx.close();
+    } else {
+      engine.recorder.stop();
+      engine.ctx.close();
+    }
     engineRef.current = null;
     setTuner({ result: null, active: false });
+  }
+
+  const stopEngine = useCallback(() => {
+    tearDown();
+    setPerm("idle");
   }, []);
 
-  // ── Native permission (just shows reference) ──────────────────────────────
-  const requestNativePermission = useCallback(async () => {
-    setPerm("requesting");
-    try {
-      const { granted } = await requestRecordingPermissionsAsync();
-      setPerm(granted ? "granted" : "denied");
-    } catch {
-      setPerm("error");
-    }
-  }, []);
+  // ─── Derived display state ──────────────────────────────────────────────
 
-  // ── Derived display values ────────────────────────────────────────────────
   const result = tuner.result;
   const cents = result?.cents ?? 0;
   const status = result ? getTuningStatus(cents) : "idle";
   const inTune = status === "in-tune";
 
-  const statusLabel = {
-    "in-tune": "IN TUNE ✓",
-    sharp: "SHARP ↑",
-    flat: "FLAT ↓",
-    idle: perm === "granted" ? "Listening…" : "—",
-  }[status];
+  const statusLabel =
+    status === "in-tune"
+      ? "IN TUNE ✓"
+      : status === "sharp"
+        ? "SHARP ↑"
+        : status === "flat"
+          ? "FLAT ↓"
+          : perm === "granted"
+            ? "Listening…"
+            : "—";
 
-  const statusColor = {
-    "in-tune": c.success,
-    sharp: c.warning,
-    flat: c.warning,
-    idle: c.mutedForeground,
-  }[status];
+  const statusColor =
+    status === "in-tune"
+      ? c.success
+      : status === "idle"
+        ? c.mutedForeground
+        : c.warning;
 
   const topPad = insets.top + 12;
   const botPad = insets.bottom + 16;
 
+  // ─── Render ─────────────────────────────────────────────────────────────
+
   return (
     <View style={[styles.screen, { backgroundColor: c.background }]}>
-      <StatusBar
-        barStyle={isDark ? "light-content" : "dark-content"}
-      />
+      <StatusBar barStyle={isDark ? "light-content" : "dark-content"} />
 
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: topPad, borderBottomColor: c.border }]}>
+      {/* ── Header ───────────────────────────────────────────────────────── */}
+      <View
+        style={[
+          styles.header,
+          { paddingTop: topPad, borderBottomColor: c.border },
+        ]}
+      >
         <Pressable
-          onPress={() => { stopEngine(); router.back(); }}
+          onPress={() => {
+            tearDown();
+            router.back();
+          }}
           style={[styles.backBtn, { backgroundColor: c.card, borderColor: c.border }]}
           hitSlop={8}
         >
@@ -187,16 +272,22 @@ export default function TunerScreen() {
           />
         </View>
 
-        {/* ── Main note display ──────────────────────────────────────────── */}
-        <View style={[styles.noteCard, { backgroundColor: c.card, borderColor: c.border }]}>
-          {/* Note + octave */}
+        {/* ── Note display card ───────────────────────────────────────────── */}
+        <View
+          style={[
+            styles.noteCard,
+            { backgroundColor: c.card, borderColor: c.border },
+          ]}
+        >
           <View style={styles.noteRow}>
             <Text
               style={[
                 styles.noteLetter,
                 {
                   color: result
-                    ? inTune ? c.success : c.primary
+                    ? inTune
+                      ? c.success
+                      : c.primary
                     : c.mutedForeground,
                 },
               ]}
@@ -210,34 +301,31 @@ export default function TunerScreen() {
             )}
           </View>
 
-          {/* Hz */}
           <Text style={[styles.freqText, { color: c.mutedForeground }]}>
-            {result
-              ? `${result.frequency.toFixed(1)} Hz`
-              : "—"}
+            {result ? `${result.frequency.toFixed(1)} Hz` : "—"}
           </Text>
 
-          {/* Cents deviation */}
           <View style={styles.centsRow}>
             <Text
-              style={[styles.centsNumber, { color: result ? statusColor : c.mutedForeground }]}
+              style={[
+                styles.centsNumber,
+                { color: result ? statusColor : c.mutedForeground },
+              ]}
             >
-              {result
-                ? `${cents >= 0 ? "+" : ""}${cents}¢`
-                : "0¢"}
+              {result ? `${cents >= 0 ? "+" : ""}${cents}¢` : "0¢"}
             </Text>
           </View>
 
-          {/* Status */}
           <View
             style={[
               styles.statusBadge,
               {
-                backgroundColor: inTune
-                  ? `${c.success}22`
-                  : status === "idle"
-                    ? c.muted
-                    : `${c.warning}22`,
+                backgroundColor:
+                  inTune
+                    ? `${c.success}22`
+                    : status === "idle"
+                      ? c.muted
+                      : `${c.warning}22`,
               },
             ]}
           >
@@ -247,15 +335,19 @@ export default function TunerScreen() {
           </View>
         </View>
 
-        {/* ── Closest string highlight ──────────────────────────────────── */}
-        <View style={[styles.section, { backgroundColor: c.card, borderColor: c.border }]}>
+        {/* ── Guitar string reference ─────────────────────────────────────── */}
+        <View
+          style={[
+            styles.section,
+            { backgroundColor: c.card, borderColor: c.border },
+          ]}
+        >
           <Text style={[styles.sectionLabel, { color: c.mutedForeground }]}>
             STANDARD TUNING (EADGBe)
           </Text>
           <View style={styles.stringsGrid}>
             {GUITAR_STRINGS.map((gs) => {
-              const isClosest =
-                result?.closestString?.name === gs.name;
+              const isClosest = result?.closestString?.name === gs.name;
               return (
                 <View
                   key={gs.name}
@@ -263,10 +355,14 @@ export default function TunerScreen() {
                     styles.stringPill,
                     {
                       backgroundColor: isClosest
-                        ? inTune ? `${c.success}22` : `${c.primary}22`
+                        ? inTune
+                          ? `${c.success}22`
+                          : `${c.primary}22`
                         : c.secondary,
                       borderColor: isClosest
-                        ? inTune ? c.success : c.primary
+                        ? inTune
+                          ? c.success
+                          : c.primary
                         : c.border,
                     },
                   ]}
@@ -276,7 +372,9 @@ export default function TunerScreen() {
                       styles.stringName,
                       {
                         color: isClosest
-                          ? inTune ? c.success : c.primary
+                          ? inTune
+                            ? c.success
+                            : c.primary
                           : c.foreground,
                         fontFamily: "Inter_700Bold",
                       },
@@ -284,7 +382,9 @@ export default function TunerScreen() {
                   >
                     {gs.name}
                   </Text>
-                  <Text style={[styles.stringFreq, { color: c.mutedForeground }]}>
+                  <Text
+                    style={[styles.stringFreq, { color: c.mutedForeground }]}
+                  >
                     {gs.freq} Hz
                   </Text>
                 </View>
@@ -293,81 +393,85 @@ export default function TunerScreen() {
           </View>
         </View>
 
-        {/* ── CTA / status area ─────────────────────────────────────────── */}
+        {/* ── CTA ─────────────────────────────────────────────────────────── */}
         <View style={styles.ctaArea}>
-          {isWeb ? (
-            // Web: full pitch detection available
-            perm === "idle" ? (
+          {perm === "idle" && (
+            <Pressable
+              style={[styles.startBtn, { backgroundColor: c.primary }]}
+              onPress={startEngine}
+            >
+              <Ionicons name="mic" size={22} color={c.primaryForeground} />
+              <Text style={[styles.startBtnText, { color: c.primaryForeground }]}>
+                Start Tuner
+              </Text>
+            </Pressable>
+          )}
+
+          {perm === "requesting" && (
+            <View style={[styles.startBtn, { backgroundColor: c.secondary }]}>
+              <Text style={[styles.startBtnText, { color: c.mutedForeground }]}>
+                Requesting microphone…
+              </Text>
+            </View>
+          )}
+
+          {perm === "denied" && (
+            <>
+              <View
+                style={[
+                  styles.errorBox,
+                  {
+                    backgroundColor: `${c.destructive}18`,
+                    borderColor: `${c.destructive}44`,
+                  },
+                ]}
+              >
+                <Ionicons name="mic-off" size={20} color={c.destructive} />
+                <Text style={[styles.errorText, { color: c.destructive }]}>
+                  {isWeb
+                    ? "Microphone access was denied. Allow it in your browser settings and try again."
+                    : "Microphone access was denied. Allow it in Settings → Privacy → Microphone."}
+                </Text>
+              </View>
               <Pressable
-                style={[styles.startBtn, { backgroundColor: c.primary }]}
+                style={[
+                  styles.startBtn,
+                  {
+                    backgroundColor: c.card,
+                    borderColor: c.border,
+                    borderWidth: 1,
+                  },
+                ]}
                 onPress={startEngine}
               >
-                <Ionicons name="mic" size={22} color={c.primaryForeground} />
-                <Text style={[styles.startBtnText, { color: c.primaryForeground }]}>
-                  Start Tuner
+                <Text style={[styles.startBtnText, { color: c.foreground }]}>
+                  Try Again
                 </Text>
               </Pressable>
-            ) : perm === "requesting" ? (
-              <View style={[styles.startBtn, { backgroundColor: c.secondary }]}>
-                <Text style={[styles.startBtnText, { color: c.mutedForeground }]}>
-                  Requesting microphone…
-                </Text>
-              </View>
-            ) : perm === "denied" ? (
-              <>
-                <View style={[styles.errorBox, { backgroundColor: `${c.destructive}18`, borderColor: `${c.destructive}44` }]}>
-                  <Ionicons name="mic-off" size={20} color={c.destructive} />
-                  <Text style={[styles.errorText, { color: c.destructive }]}>
-                    Microphone access was denied. Please allow access in your
-                    browser settings and reload.
-                  </Text>
-                </View>
-                <Pressable
-                  style={[styles.startBtn, { backgroundColor: c.card, borderColor: c.border, borderWidth: 1 }]}
-                  onPress={startEngine}
-                >
-                  <Text style={[styles.startBtnText, { color: c.foreground }]}>
-                    Try Again
-                  </Text>
-                </Pressable>
-              </>
-            ) : (
-              // Active
-              <Pressable
-                style={[styles.stopBtn, { backgroundColor: c.card, borderColor: c.border }]}
-                onPress={stopEngine}
-              >
-                <Ionicons name="stop-circle-outline" size={20} color={c.destructive} />
-                <Text style={[styles.stopBtnText, { color: c.destructive }]}>
-                  Stop
-                </Text>
-              </Pressable>
-            )
-          ) : (
-            // Native: reference guide
-            perm === "idle" ? (
-              <Pressable
-                style={[styles.startBtn, { backgroundColor: c.primary }]}
-                onPress={requestNativePermission}
-              >
-                <Ionicons name="mic" size={22} color={c.primaryForeground} />
-                <Text style={[styles.startBtnText, { color: c.primaryForeground }]}>
-                  Allow Microphone
-                </Text>
-              </Pressable>
-            ) : (
-              <View style={[styles.nativeNote, { backgroundColor: `${c.warning}18`, borderColor: `${c.warning}44` }]}>
-                <Ionicons name="information-circle-outline" size={18} color={c.warning} />
-                <Text style={[styles.nativeNoteText, { color: c.mutedForeground }]}>
-                  Live pitch detection requires a web browser. Use the string
-                  reference above to tune by ear.
-                </Text>
-              </View>
-            )
+            </>
+          )}
+
+          {perm === "granted" && (
+            <Pressable
+              style={[
+                styles.stopBtn,
+                { backgroundColor: c.card, borderColor: c.border },
+              ]}
+              onPress={stopEngine}
+            >
+              <Ionicons
+                name="stop-circle-outline"
+                size={20}
+                color={c.destructive}
+              />
+              <Text style={[styles.stopBtnText, { color: c.destructive }]}>
+                Stop
+              </Text>
+            </Pressable>
           )}
         </View>
 
-        {/* ── Tips ──────────────────────────────────────────────────────── */}
+        {/* ── Tips ────────────────────────────────────────────────────────── */}
         <View style={[styles.tips, { borderTopColor: c.border }]}>
           {[
             "Play one string at a time, clearly",
@@ -420,7 +524,6 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     gap: 16,
   },
-
   gaugeWrap: {
     alignItems: "center",
     marginTop: 8,
@@ -554,20 +657,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   errorText: {
-    flex: 1,
-    fontFamily: "Inter_400Regular",
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  nativeNote: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-  },
-  nativeNoteText: {
     flex: 1,
     fontFamily: "Inter_400Regular",
     fontSize: 13,
