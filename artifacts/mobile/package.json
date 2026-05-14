@@ -57,6 +57,7 @@
   },
   "dependencies": {
     "expo-audio": "^55.0.14",
+    "pitchy": "^4.1.0",
     "react-native-audio-api": "^0.12.2"
   }
 }

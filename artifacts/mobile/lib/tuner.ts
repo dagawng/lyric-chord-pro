@@ -1,10 +1,13 @@
 /**
  * Guitar tuner — pitch detection and music theory helpers.
  *
- * Pitch detection: normalized autocorrelation (McLeod-style) limited to guitar
- * frequency range (E2 ≈ 82 Hz … E4 ≈ 330 Hz). Fast enough for requestAnimationFrame
- * with a 2048-sample buffer at 44100 Hz.
+ * Pitch detection: McLeod Pitch Method (MPM) via `pitchy`.
+ * MPM is used by production guitar tuners (GarageBand, PitchPerfect, etc.)
+ * because it is resistant to octave errors on harmonically rich instruments
+ * and runs in O(n log n) time via FFT convolution.
  */
+
+import { PitchDetector } from "pitchy";
 
 // ─── Guitar reference ────────────────────────────────────────────────────────
 
@@ -78,91 +81,46 @@ export function frequencyToNote(frequency: number): NoteResult {
   return { frequency, note, octave, cents, closestString };
 }
 
-// ─── Pitch detection ─────────────────────────────────────────────────────────
+// ─── Pitch detection (McLeod Pitch Method via pitchy) ────────────────────────
 
 /**
- * Detect the fundamental frequency in a time-domain PCM buffer using
- * normalized autocorrelation restricted to the guitar frequency range.
+ * Lazily-created MPM detector, cached per buffer size.
+ * Guitar frequency range: E2 ≈ 82 Hz … E4 ≈ 330 Hz.
+ */
+let _detector: PitchDetector<Float32Array> | null = null;
+let _detectorSize = 0;
+
+function getDetector(bufferSize: number): PitchDetector<Float32Array> {
+  if (!_detector || _detectorSize !== bufferSize) {
+    _detector = PitchDetector.forFloat32Array(bufferSize);
+    _detectorSize = bufferSize;
+  }
+  return _detector;
+}
+
+/**
+ * Detect the fundamental frequency in a time-domain PCM buffer using the
+ * McLeod Pitch Method (pitchy). Filters to the guitar range (70–400 Hz) and
+ * requires a clarity score > 0.9 for a confident read.
  *
- * @param buf        Float32Array of PCM samples, typically 2048 samples
+ * @param buf        Float32Array of PCM samples (typically 2048)
  * @param sampleRate Audio sample rate (e.g. 44100)
  * @returns Detected frequency in Hz, or -1 if nothing confident was found
  */
 export function detectPitch(buf: Float32Array, sampleRate: number): number {
-  const SIZE = buf.length;
-
-  // ── Silence detection (RMS threshold) ───────────────────────────────────
+  // Silence gate — skip processing if RMS is below noise floor
   let rms = 0;
-  for (let i = 0; i < SIZE; i++) rms += buf[i] * buf[i];
-  rms = Math.sqrt(rms / SIZE);
+  for (let i = 0; i < buf.length; i++) rms += buf[i] * buf[i];
+  rms = Math.sqrt(rms / buf.length);
   if (rms < 0.005) return -1;
 
-  // ── Lag search range (guitar E2 … E4 + a little headroom) ───────────────
-  const minLag = Math.floor(sampleRate / 380); // ~380 Hz ceiling
-  const maxLag = Math.min(Math.ceil(sampleRate / 70), Math.floor(SIZE / 2)); // ~70 Hz floor
+  const detector = getDetector(buf.length);
+  const [pitch, clarity] = detector.findPitch(buf, sampleRate);
 
-  // ── Normalized autocorrelation ───────────────────────────────────────────
-  // r[lag] = Σ buf[j]*buf[j+lag]  /  sqrt(Σ buf[j]² · Σ buf[j+lag]²)
-  // We compute a running power update to avoid O(n²) per-lag cost.
-  let power0 = 0;
-  for (let j = 0; j < SIZE - minLag; j++) power0 += buf[j] * buf[j];
-  let powerLag = 0;
-  for (let j = minLag; j < SIZE; j++) powerLag += buf[j] * buf[j];
+  // Require high clarity and restrict to guitar frequency range
+  if (clarity < 0.9 || pitch < 70 || pitch > 400) return -1;
 
-  let bestR = -1;
-  let bestLag = -1;
-
-  for (let lag = minLag; lag <= maxLag; lag++) {
-    // Update running powers as lag increases by 1
-    power0 -= buf[SIZE - lag] * buf[SIZE - lag];
-    powerLag -= buf[lag - 1] * buf[lag - 1];
-
-    let cross = 0;
-    for (let j = 0; j < SIZE - lag; j++) cross += buf[j] * buf[j + lag];
-
-    const denom = Math.sqrt(power0 * powerLag);
-    const r = denom > 0 ? cross / denom : 0;
-
-    if (r > bestR) {
-      bestR = r;
-      bestLag = lag;
-    }
-  }
-
-  if (bestR < 0.82 || bestLag < 0) return -1;
-
-  // ── Parabolic interpolation for sub-sample accuracy ──────────────────────
-  let refinedLag = bestLag;
-  if (bestLag > minLag && bestLag < maxLag) {
-    const lagM1 = bestLag - 1;
-    const lagP1 = bestLag + 1;
-
-    let rm1 = 0,
-      rp1 = 0;
-    let p0a = 0,
-      p0b = 0,
-      pLa = 0,
-      pLb = 0;
-    for (let j = 0; j < SIZE - lagP1; j++) {
-      rm1 += buf[j] * buf[j + lagM1];
-      rp1 += buf[j] * buf[j + lagP1];
-      p0a += buf[j] * buf[j];
-      pLa += buf[j + lagM1] * buf[j + lagM1];
-      p0b += buf[j] * buf[j];
-      pLb += buf[j + lagP1] * buf[j + lagP1];
-    }
-    const dM = Math.sqrt(p0a * pLa);
-    const dP = Math.sqrt(p0b * pLb);
-    const rrm1 = dM > 0 ? rm1 / dM : 0;
-    const rrp1 = dP > 0 ? rp1 / dP : 0;
-
-    const denom = 2 * (2 * bestR - rrm1 - rrp1);
-    if (denom !== 0) {
-      refinedLag = bestLag + (rrp1 - rrm1) / denom;
-    }
-  }
-
-  return sampleRate / refinedLag;
+  return pitch;
 }
 
 // ─── Tuning status ───────────────────────────────────────────────────────────
